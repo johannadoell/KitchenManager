@@ -1,0 +1,14 @@
+{
+  "name": "kitchen-manager",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vercel dev",
+    "deploy": "vercel --prod"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.106.1",
+    "@upstash/redis": "^1.38.0"
+  }
+}

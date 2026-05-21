@@ -52,30 +52,30 @@
   <script type="text/babel" data-type="module">
     const { useState, useEffect, useCallback, useMemo } = React;
 
-    const DEFAULT_TASKS = [
-      { id: 'dishwasher', name: 'Spülmaschine', icon: '🫧', description: 'Ein- & ausräumen, Tabs nachfüllen' },
-      { id: 'tidy', name: 'Küche aufgeräumt halten', icon: '✨', description: 'Oberflächen frei halten, Sachen wegräumen' },
-    ];
+    const API = '/api';
+    const SESSION_KEY = 'km-session';
 
-    const DEFAULT_MEMBERS = [
-      { id: '1', name: 'Anna', color: 'bg-emerald-100 text-emerald-800' },
-      { id: '2', name: 'Max', color: 'bg-blue-100 text-blue-800' },
-      { id: '3', name: 'Lisa', color: 'bg-purple-100 text-purple-800' },
-      { id: '4', name: 'Tom', color: 'bg-amber-100 text-amber-800' },
-    ];
+    function saveSession(session, user) {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ session, user }));
+    }
 
-    const MEMBER_COLORS = [
-      'bg-emerald-100 text-emerald-800',
-      'bg-blue-100 text-blue-800',
-      'bg-purple-100 text-purple-800',
-      'bg-amber-100 text-amber-800',
-      'bg-rose-100 text-rose-800',
-      'bg-cyan-100 text-cyan-800',
-      'bg-orange-100 text-orange-800',
-      'bg-indigo-100 text-indigo-800',
-      'bg-pink-100 text-pink-800',
-      'bg-teal-100 text-teal-800',
-    ];
+    function loadSession() {
+      try {
+        const stored = localStorage.getItem(SESSION_KEY);
+        return stored ? JSON.parse(stored) : null;
+      } catch { return null; }
+    }
+
+    function clearSession() {
+      localStorage.removeItem(SESSION_KEY);
+    }
+
+    function authHeaders(token) {
+      return {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`,
+      };
+    }
 
     function getWeekNumber(date) {
       const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
@@ -119,68 +119,153 @@
       return getWeekKey(monday);
     }
 
-    function generateRotation(members, tasks, weekKey, history) {
-      if (members.length === 0) return {};
-      const existing = history[weekKey];
-      if (existing) return existing;
+    function LoginPage({ onLogin }) {
+      const [mode, setMode] = useState('login');
+      const [email, setEmail] = useState('');
+      const [password, setPassword] = useState('');
+      const [loading, setLoading] = useState(false);
+      const [error, setError] = useState(null);
+      const [success, setSuccess] = useState(null);
 
-      const prevWeekKey = addWeeks(weekKey, -1);
-      const prevAssignments = history[prevWeekKey] || {};
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        setLoading(true);
+        setError(null);
+        setSuccess(null);
 
-      const usedMemberIds = new Set();
-      const assignments = {};
-
-      tasks.forEach((task) => {
-        const prevMemberId = prevAssignments[task.id];
-        const prevIndex = prevMemberId ? members.findIndex(m => m.id === prevMemberId) : -1;
-
-        let assigned = false;
-        for (let i = 1; i <= members.length; i++) {
-          const nextIndex = (prevIndex + i) % members.length;
-          const candidate = members[nextIndex];
-          if (!usedMemberIds.has(candidate.id)) {
-            assignments[task.id] = candidate.id;
-            usedMemberIds.add(candidate.id);
-            assigned = true;
-            break;
-          }
-        }
-        if (!assigned) {
-          const nextIndex = (prevIndex + 1) % members.length;
-          assignments[task.id] = members[nextIndex].id;
-        }
-      });
-
-      return assignments;
-    }
-
-    function useLocalStorage(key, defaultValue) {
-      const [value, setValue] = useState(() => {
         try {
-          const stored = localStorage.getItem(key);
-          return stored ? JSON.parse(stored) : defaultValue;
-        } catch {
-          return defaultValue;
+          const action = mode === 'signup' ? 'signup' : 'login';
+          const res = await fetch(`${API}/auth`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action, email, password }),
+          });
+          const data = await res.json();
+
+          if (!res.ok) {
+            throw new Error(data.error || 'Ein Fehler ist aufgetreten.');
+          }
+
+          if (data.session) {
+            saveSession(data.session, data.user);
+            onLogin(data.session, data.user);
+          }
+        } catch (err) {
+          const msg = err.message || 'Ein Fehler ist aufgetreten.';
+          if (msg.includes('Invalid login')) setError('E-Mail oder Passwort falsch.');
+          else if (msg.includes('already registered') || msg.includes('already been registered')) setError('Diese E-Mail ist bereits registriert.');
+          else if (msg.includes('least 6') || msg.includes('should be at least')) setError('Passwort muss mindestens 6 Zeichen lang sein.');
+          else setError(msg);
         }
-      });
+        setLoading(false);
+      };
 
-      useEffect(() => {
-        localStorage.setItem(key, JSON.stringify(value));
-      }, [key, value]);
+      return (
+        <div className="min-h-screen bg-gray-50 flex flex-col">
+          <header className="bg-gradient-to-r from-calypso to-calypso-light shadow-lg">
+            <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-6 flex items-center gap-3 sm:gap-4">
+              <div className="bg-white/20 rounded-xl p-2 sm:p-3 backdrop-blur-sm">
+                <span className="text-2xl sm:text-3xl">🍳</span>
+              </div>
+              <div>
+                <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">KitchenManager</h1>
+                <p className="text-emerald-100 text-xs sm:text-sm">Küchendienst - Calypso Office</p>
+              </div>
+            </div>
+          </header>
 
-      return [value, setValue];
+          <div className="flex-1 flex items-center justify-center px-4 py-8">
+            <div className="bg-white rounded-2xl shadow-lg border border-gray-100 w-full max-w-sm p-6 sm:p-8">
+              <h2 className="text-lg font-bold text-calypso-dark text-center mb-1">
+                {mode === 'login' ? 'Anmelden' : 'Registrieren'}
+              </h2>
+              <p className="text-xs text-gray-400 text-center mb-6">
+                {mode === 'login' ? 'Melde dich an, um den Küchenplan zu sehen' : 'Erstelle einen Account für den Küchenplan'}
+              </p>
+
+              {error && (
+                <div className="bg-status-critical/10 border border-status-critical/30 text-status-critical rounded-lg px-3 py-2 text-xs mb-4">
+                  {error}
+                </div>
+              )}
+
+              {success && (
+                <div className="bg-calypso/10 border border-calypso/30 text-calypso rounded-lg px-3 py-2 text-xs mb-4">
+                  {success}
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">E-Mail</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    placeholder="name@firma.com"
+                    className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-calypso/30 focus:border-calypso"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Passwort</label>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    minLength={6}
+                    placeholder={mode === 'signup' ? 'Mind. 6 Zeichen' : 'Passwort'}
+                    className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-calypso/30 focus:border-calypso"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 bg-gradient-to-r from-calypso to-calypso-light text-white text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity disabled:opacity-50"
+                >
+                  {loading ? 'Laden...' : (mode === 'login' ? 'Anmelden' : 'Registrieren')}
+                </button>
+              </form>
+
+              <div className="mt-5 text-center">
+                <button
+                  onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(null); setSuccess(null); }}
+                  className="text-xs text-calypso hover:text-calypso-dark transition-colors"
+                >
+                  {mode === 'login' ? 'Noch kein Account? Registrieren' : 'Bereits registriert? Anmelden'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
     }
 
-    function Header() {
+    function Header({ user, onLogout }) {
       return (
         <header className="bg-gradient-to-r from-calypso to-calypso-light shadow-lg">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-6 flex items-center gap-3 sm:gap-4">
-            <div className="bg-white/20 rounded-xl p-2 sm:p-3 backdrop-blur-sm">
-              <span className="text-2xl sm:text-3xl">🍳</span>
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-6 flex items-center justify-between">
+            <div className="flex items-center gap-3 sm:gap-4">
+              <div className="bg-white/20 rounded-xl p-2 sm:p-3 backdrop-blur-sm">
+                <span className="text-2xl sm:text-3xl">🍳</span>
+              </div>
+              <div>
+                <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">KitchenManager</h1>
+                <p className="text-emerald-100 text-xs sm:text-sm">Küchendienst - Calypso Office</p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">KitchenManager</h1>
-              <p className="text-emerald-100 text-xs sm:text-sm">Küchendienst - Calypso Office</p>
+
+            <div className="flex items-center gap-2 sm:gap-3">
+              <span className="text-xs text-emerald-100 hidden sm:block">{user?.email}</span>
+              <button
+                onClick={onLogout}
+                className="text-xs bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 rounded-lg transition-colors backdrop-blur-sm"
+              >
+                Abmelden
+              </button>
             </div>
           </div>
         </header>
@@ -237,7 +322,7 @@
       );
     }
 
-    function TaskCard({ task, member, isDone, onToggleDone }) {
+    function TaskCard({ task, member, isDone, onToggleDone, loading }) {
       return (
         <div className={`bg-white rounded-xl border transition-all duration-200 ${isDone ? 'border-calypso/30 bg-calypso/5' : 'border-gray-100 hover:border-calypso/20 hover:shadow-md'}`}>
           <div className="p-3 sm:p-4">
@@ -254,7 +339,8 @@
 
               <button
                 onClick={onToggleDone}
-                className={`flex-shrink-0 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all ${isDone ? 'bg-calypso border-calypso text-white' : 'border-gray-300 hover:border-calypso'}`}
+                disabled={loading}
+                className={`flex-shrink-0 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all ${isDone ? 'bg-calypso border-calypso text-white' : 'border-gray-300 hover:border-calypso'} ${loading ? 'opacity-50' : ''}`}
               >
                 {isDone && (
                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -306,12 +392,15 @@
     function MemberManager({ members, onAddMember, onRemoveMember, assignments }) {
       const [newName, setNewName] = useState('');
       const [isOpen, setIsOpen] = useState(false);
+      const [adding, setAdding] = useState(false);
 
-      const handleAdd = () => {
+      const handleAdd = async () => {
         const trimmed = newName.trim();
-        if (!trimmed) return;
-        onAddMember(trimmed);
+        if (!trimmed || adding) return;
+        setAdding(true);
+        await onAddMember(trimmed);
         setNewName('');
+        setAdding(false);
       };
 
       const taskCounts = useMemo(() => {
@@ -366,10 +455,10 @@
                 />
                 <button
                   onClick={handleAdd}
-                  disabled={!newName.trim()}
+                  disabled={!newName.trim() || adding}
                   className="px-4 py-2 bg-calypso text-white text-sm font-medium rounded-lg hover:bg-calypso-dark transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  Hinzufügen
+                  {adding ? '...' : 'Hinzufügen'}
                 </button>
               </div>
             </div>
@@ -378,25 +467,27 @@
       );
     }
 
-    function Stats({ members, completedTasks, totalTasks, history }) {
+    function Stats({ members, completedTasks, totalTasks }) {
       const completionRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
 
-      const weeksTracked = Object.keys(history).length;
-
       return (
-        <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <div className="grid grid-cols-2 gap-2 sm:gap-4">
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3 sm:p-4 text-center">
             <div className="text-xl sm:text-2xl font-bold text-calypso">{completionRate}%</div>
-            <div className="text-xs text-gray-400 mt-1">Diese Woche</div>
+            <div className="text-xs text-gray-400 mt-1">Diese Woche erledigt</div>
           </div>
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3 sm:p-4 text-center">
             <div className="text-xl sm:text-2xl font-bold text-calypso-dark">{members.length}</div>
             <div className="text-xs text-gray-400 mt-1">Teammitglieder</div>
           </div>
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3 sm:p-4 text-center">
-            <div className="text-xl sm:text-2xl font-bold text-calypso-dark">{weeksTracked}</div>
-            <div className="text-xs text-gray-400 mt-1">Wochen erfasst</div>
-          </div>
+        </div>
+      );
+    }
+
+    function LoadingSpinner() {
+      return (
+        <div className="flex items-center justify-center py-12">
+          <div className="w-8 h-8 border-calypso/20 border-t-calypso rounded-full animate-spin" style={{borderWidth: '3px', borderStyle: 'solid'}}></div>
         </div>
       );
     }
@@ -419,73 +510,125 @@
       );
     }
 
-    function App() {
+    function Dashboard({ session, user, onLogout }) {
       const currentWeek = getWeekKey(new Date());
       const [selectedWeek, setSelectedWeek] = useState(currentWeek);
-      const [members, setMembers] = useLocalStorage('km-members', DEFAULT_MEMBERS);
-      const [tasks] = useLocalStorage('km-tasks', DEFAULT_TASKS);
-      const [history, setHistory] = useLocalStorage('km-history', {});
-      const [completions, setCompletions] = useLocalStorage('km-completions', {});
+      const [tasks, setTasks] = useState([]);
+      const [members, setMembers] = useState([]);
+      const [assignments, setAssignments] = useState({});
+      const [completions, setCompletions] = useState({});
+      const [loading, setLoading] = useState(true);
+      const [actionLoading, setActionLoading] = useState(false);
       const [confirmRemove, setConfirmRemove] = useState(null);
+      const [error, setError] = useState(null);
 
-      const assignments = useMemo(() => {
-        if (history[selectedWeek]) return history[selectedWeek];
-        return generateRotation(members, tasks, selectedWeek, history);
-      }, [members, tasks, selectedWeek, history]);
+      const token = session?.access_token;
+
+      const fetchSchedule = useCallback(async (week) => {
+        setLoading(true);
+        setError(null);
+        try {
+          const res = await fetch(`${API}/schedule?week=${week}`, {
+            headers: { 'Authorization': `Bearer ${token}` },
+          });
+          if (res.status === 401) { onLogout(); return; }
+          const data = await res.json();
+          setTasks(data.tasks);
+          setMembers(data.members);
+          setAssignments(data.assignments);
+          setCompletions(data.completions);
+        } catch (err) {
+          setError('Verbindung fehlgeschlagen. Bitte später erneut versuchen.');
+        }
+        setLoading(false);
+      }, [token, onLogout]);
 
       useEffect(() => {
-        if (!history[selectedWeek] && members.length > 0) {
-          setHistory(prev => ({ ...prev, [selectedWeek]: assignments }));
-        }
-      }, [selectedWeek, assignments, history, members.length]);
+        fetchSchedule(selectedWeek);
+      }, [selectedWeek, fetchSchedule]);
 
-      const handleAddMember = useCallback((name) => {
-        const id = Date.now().toString();
-        const colorIndex = members.length % MEMBER_COLORS.length;
-        setMembers(prev => [...prev, { id, name, color: MEMBER_COLORS[colorIndex] }]);
-      }, [members.length]);
+      const handleAddMember = useCallback(async (name) => {
+        try {
+          await fetch(`${API}/members`, {
+            method: 'POST',
+            headers: authHeaders(token),
+            body: JSON.stringify({ name }),
+          });
+          await fetchSchedule(selectedWeek);
+        } catch (err) {
+          setError('Mitglied konnte nicht hinzugefügt werden.');
+        }
+      }, [selectedWeek, fetchSchedule, token]);
 
       const handleRemoveMember = useCallback((id) => {
         const member = members.find(m => m.id === id);
-        if (member) {
-          setConfirmRemove(member);
-        }
+        if (member) setConfirmRemove(member);
       }, [members]);
 
-      const confirmRemoveMember = useCallback(() => {
+      const confirmRemoveMember = useCallback(async () => {
         if (!confirmRemove) return;
-        setMembers(prev => prev.filter(m => m.id !== confirmRemove.id));
-        setConfirmRemove(null);
-      }, [confirmRemove]);
+        try {
+          await fetch(`${API}/members?id=${confirmRemove.id}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${token}` },
+          });
+          setConfirmRemove(null);
+          await fetchSchedule(selectedWeek);
+        } catch (err) {
+          setError('Mitglied konnte nicht entfernt werden.');
+        }
+      }, [confirmRemove, selectedWeek, fetchSchedule, token]);
 
-      const handleToggleDone = useCallback((taskId) => {
-        const key = `${selectedWeek}-${taskId}`;
-        setCompletions(prev => ({
-          ...prev,
-          [key]: !prev[key]
-        }));
-      }, [selectedWeek]);
+      const handleToggleDone = useCallback(async (taskId) => {
+        setActionLoading(true);
+        try {
+          const res = await fetch(`${API}/schedule?week=${selectedWeek}`, {
+            method: 'PUT',
+            headers: authHeaders(token),
+            body: JSON.stringify({ type: 'toggle', taskId }),
+          });
+          const data = await res.json();
+          setCompletions(data.completions);
+        } catch (err) {
+          setError('Status konnte nicht aktualisiert werden.');
+        }
+        setActionLoading(false);
+      }, [selectedWeek, token]);
 
-      const handleRegenerate = useCallback(() => {
-        const newAssignments = generateRotation(members, tasks, selectedWeek, {
-          ...history,
-          [selectedWeek]: undefined,
-        });
-        setHistory(prev => ({ ...prev, [selectedWeek]: newAssignments }));
-      }, [members, tasks, selectedWeek, history]);
+      const handleRegenerate = useCallback(async () => {
+        setActionLoading(true);
+        try {
+          const res = await fetch(`${API}/schedule?week=${selectedWeek}`, {
+            method: 'PUT',
+            headers: authHeaders(token),
+            body: JSON.stringify({ type: 'regenerate' }),
+          });
+          const data = await res.json();
+          setAssignments(data.assignments);
+        } catch (err) {
+          setError('Zuweisung konnte nicht neu generiert werden.');
+        }
+        setActionLoading(false);
+      }, [selectedWeek, token]);
 
-      const completedCount = tasks.filter(t => completions[`${selectedWeek}-${t.id}`]).length;
+      const completedCount = tasks.filter(t => completions[t.id]).length;
 
       return (
         <div className="min-h-screen bg-gray-50">
-          <Header />
+          <Header user={user} onLogout={onLogout} />
 
           <main className="max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-8 space-y-4 sm:space-y-6">
+            {error && (
+              <div className="bg-status-warning/10 border border-status-warning/30 text-status-warning rounded-xl px-4 py-3 text-sm flex items-center justify-between">
+                <span>{error}</span>
+                <button onClick={() => setError(null)} className="ml-2 font-bold">×</button>
+              </div>
+            )}
+
             <Stats
               members={members}
               completedTasks={completedCount}
               totalTasks={tasks.length}
-              history={history}
             />
 
             <WeekNavigation
@@ -494,39 +637,45 @@
               onSelectWeek={setSelectedWeek}
             />
 
-            <div>
-              <div className="flex items-center justify-between mb-3 sm:mb-4">
-                <h2 className="text-base sm:text-lg font-bold text-calypso-dark">Aufgaben</h2>
-                <button
-                  onClick={handleRegenerate}
-                  className="text-xs text-gray-400 hover:text-calypso flex items-center gap-1 transition-colors px-2 py-1 rounded-lg hover:bg-calypso/5"
-                  title="Zuweisung neu generieren"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                  </svg>
-                  Neu zuweisen
-                </button>
-              </div>
+            {loading ? (
+              <LoadingSpinner />
+            ) : (
+              <div>
+                <div className="flex items-center justify-between mb-3 sm:mb-4">
+                  <h2 className="text-base sm:text-lg font-bold text-calypso-dark">Aufgaben</h2>
+                  <button
+                    onClick={handleRegenerate}
+                    disabled={actionLoading}
+                    className="text-xs text-gray-400 hover:text-calypso flex items-center gap-1 transition-colors px-2 py-1 rounded-lg hover:bg-calypso/5 disabled:opacity-40"
+                    title="Zuweisung neu generieren"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    Neu zuweisen
+                  </button>
+                </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                {tasks.map(task => {
-                  const memberId = assignments[task.id];
-                  const member = members.find(m => m.id === memberId);
-                  const isDone = !!completions[`${selectedWeek}-${task.id}`];
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {tasks.map(task => {
+                    const memberId = assignments[task.id];
+                    const member = members.find(m => m.id === memberId);
+                    const isDone = !!completions[task.id];
 
-                  return (
-                    <TaskCard
-                      key={task.id}
-                      task={task}
-                      member={member}
-                      isDone={isDone}
-                      onToggleDone={() => handleToggleDone(task.id)}
-                    />
-                  );
-                })}
+                    return (
+                      <TaskCard
+                        key={task.id}
+                        task={task}
+                        member={member}
+                        isDone={isDone}
+                        loading={actionLoading}
+                        onToggleDone={() => handleToggleDone(task.id)}
+                      />
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             <MemberManager
               members={members}
@@ -549,6 +698,29 @@
           )}
         </div>
       );
+    }
+
+    function App() {
+      const stored = loadSession();
+      const [session, setSession] = useState(stored?.session || null);
+      const [user, setUser] = useState(stored?.user || null);
+
+      const handleLogin = useCallback((newSession, newUser) => {
+        setSession(newSession);
+        setUser(newUser);
+      }, []);
+
+      const handleLogout = useCallback(() => {
+        clearSession();
+        setSession(null);
+        setUser(null);
+      }, []);
+
+      if (!session) {
+        return <LoginPage onLogin={handleLogin} />;
+      }
+
+      return <Dashboard session={session} user={user} onLogout={handleLogout} />;
     }
 
     const root = ReactDOM.createRoot(document.getElementById('root'));
